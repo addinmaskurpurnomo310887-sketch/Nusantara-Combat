@@ -1,0 +1,170 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedTeacher() {
+      return isSignedIn() && request.auth.token.email == 'addinpurnomo18@guru.sd.belajar.id';
+    }
+
+    function isAdmin() {
+      return isBootstrappedTeacher() || (
+        isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll([
+        'studentId', 'namaLengkap', 'nomorAbsen', 'matchesPlayed',
+        'wins', 'eliminations', 'ownerUid', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'studentId', 'namaLengkap', 'nomorAbsen', 'matchesPlayed',
+        'wins', 'eliminations', 'lastVehicleId', 'lastArenaId',
+        'ownerUid', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.studentId)
+      && data.namaLengkap is string && data.namaLengkap.size() >= 2 && data.namaLengkap.size() <= 80
+      && data.nomorAbsen is string && data.nomorAbsen.size() >= 1 && data.nomorAbsen.size() <= 20
+      && data.matchesPlayed is int && data.matchesPlayed >= 0
+      && data.wins is int && data.wins >= 0
+      && data.eliminations is int && data.eliminations >= 0
+      && (!('lastVehicleId' in data) || (data.lastVehicleId is string && data.lastVehicleId.size() <= 40))
+      && (!('lastArenaId' in data) || (data.lastArenaId is string && data.lastArenaId.size() <= 40))
+      && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidMatch(data) {
+      return data.keys().hasAll([
+        'matchId', 'arenaId', 'mode', 'winnerName', 'winnerVehicleId',
+        'playerCount', 'aiCount', 'durationSec', 'ownerUid', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'matchId', 'arenaId', 'mode', 'winnerName', 'winnerVehicleId',
+        'playerCount', 'aiCount', 'durationSec', 'ownerUid', 'createdAt'
+      ])
+      && isValidId(data.matchId)
+      && data.arenaId is string && data.arenaId.size() >= 1 && data.arenaId.size() <= 40
+      && data.mode is string && (data.mode == 'solo_ai' || data.mode == 'multiplayer_ffa')
+      && data.winnerName is string && data.winnerName.size() >= 1 && data.winnerName.size() <= 80
+      && data.winnerVehicleId is string && data.winnerVehicleId.size() >= 1 && data.winnerVehicleId.size() <= 40
+      && data.playerCount is int && data.playerCount >= 0
+      && data.aiCount is int && data.aiCount >= 0
+      && data.durationSec is int && data.durationSec >= 0
+      && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+      && data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt'])
+      && isValidId(data.uid)
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+      && data.createdAt is timestamp;
+    }
+
+    function isValidSchoolSetting(data) {
+      return data.keys().hasAll(['schoolName', 'editionLabel', 'updatedBy', 'updatedAt'])
+      && data.keys().hasOnly(['schoolName', 'editionLabel', 'updatedBy', 'updatedAt'])
+      && data.schoolName is string && data.schoolName.size() >= 2 && data.schoolName.size() <= 80
+      && data.editionLabel is string && data.editionLabel.size() >= 2 && data.editionLabel.size() <= 80
+      && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+      && data.updatedAt is timestamp;
+    }
+
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(studentId)
+        && isAdmin()
+        && isValidStudent(incoming())
+        && incoming().studentId == studentId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(studentId)
+        && isAdmin()
+        && isValidStudent(incoming())
+        && incoming().studentId == existing().studentId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'namaLengkap', 'matchesPlayed', 'wins', 'eliminations',
+          'lastVehicleId', 'lastArenaId', 'updatedAt'
+        ]);
+      allow delete: if isValidId(studentId) && isAdmin();
+    }
+
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(matchId)
+        && isAdmin()
+        && isValidMatch(incoming())
+        && incoming().matchId == matchId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(matchId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isAdmin() || (isSignedIn() && request.auth.uid == adminId));
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminUser(incoming())
+        && incoming().uid == adminId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isBootstrappedTeacher();
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create: if isValidId(settingId)
+        && isAdmin()
+        && isValidSchoolSetting(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && isAdmin()
+        && isValidSchoolSetting(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schoolName', 'editionLabel', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+  }
+}

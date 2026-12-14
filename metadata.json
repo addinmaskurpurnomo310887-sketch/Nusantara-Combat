@@ -1,0 +1,6 @@
+{
+  "name": "Nusantara Combat - SDN Paluhombo 02 Edition",
+  "description": "Game 3D Vehicle Combat Last Car Standing bertema Nusantara untuk siswa SDN Paluhombo 02 dengan dukungan Android landscape, kontrol layar sentuh, AI, multiplayer, dan dashboard guru.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
